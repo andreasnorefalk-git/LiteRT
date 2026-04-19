@@ -1441,8 +1441,11 @@ Expected<void> LiteRtCompiledModelT::RegisterBuffer(
     bool buffer_is_cpu_compatible =
         buffer->buffer_type() == kLiteRtTensorBufferTypeHostMemory ||
         IsUserCustomBuffer(buffer->buffer_type()) || buffer->is_opencl_memory();
-#if defined(__ANDROID__) || (defined(__linux__) && defined(__aarch64__))
+#if defined(__ANDROID__)
     if (buffer->buffer_type() == kLiteRtTensorBufferTypeAhwb) {
+      // __builtin_available(android ...) is only valid when compiling Android
+      // targets with Clang.
+#if defined(__has_builtin) && __has_builtin(__builtin_available)
       if (__builtin_available(android 26, *)) {
         if (auto ahwb = buffer->GetAhwbBuffer()) {
           // TODO: b/382330322 - Update logic to check if the AHWB (stride) is
@@ -1452,11 +1455,23 @@ Expected<void> LiteRtCompiledModelT::RegisterBuffer(
           buffer_is_cpu_compatible = true;
         }
       }
-    } else if (buffer->buffer_type() == kLiteRtTensorBufferTypeFastRpc ||
-               buffer->buffer_type() == kLiteRtTensorBufferTypeDmaBuf) {
+#else
+      if (auto ahwb = buffer->GetAhwbBuffer()) {
+        // TODO: b/382330322 - Update logic to check if the AHWB (stride) is
+        // CPU compatible.
+        // AHardwareBuffer_Desc desc;
+        // AHardwareBuffer_describe(*ahwb, &desc);
+        buffer_is_cpu_compatible = true;
+      }
+#endif  // defined(__has_builtin) && __has_builtin(__builtin_available)
+    }
+#endif  // defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(__linux__) && defined(__aarch64__))
+    if (buffer->buffer_type() == kLiteRtTensorBufferTypeFastRpc ||
+        buffer->buffer_type() == kLiteRtTensorBufferTypeDmaBuf) {
       buffer_is_cpu_compatible = true;
     }
-#endif
+#endif  // defined(__ANDROID__) || (defined(__linux__) && defined(__aarch64__))
     if (buffer_is_cpu_compatible) {
       void* host_mem_addr;
       LiteRtTensorBufferLockMode lock_mode =
